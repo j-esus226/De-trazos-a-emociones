@@ -4,6 +4,7 @@ import { User, Mail, Lock, Eye } from 'lucide-react';
 import AuthGraphics from '../components/auth/AuthGraphics';
 import './AuthCommon.css';
 import './Register.css';
+import axios from "axios";
 
 const Register = () => {
   const navigate = useNavigate();
@@ -22,11 +23,37 @@ const Register = () => {
     });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    // Aquí iría la lógica para enviar los datos al backend y crear la cuenta
+const handleSubmit = async (e) => {
+
+  e.preventDefault();
+
+  try {
+
+    const response = await axios.post(
+      "http://localhost:3000/register",
+      {
+        nombre: formData.firstname + " " + formData.lastname,
+        email: formData.email,
+        password: formData.password,
+        rol: formData.role
+      }
+    );
+
+    console.log(response.data);
+
+    alert("Usuario registrado correctamente");
+
     navigate('/login');
-  };
+
+  } catch (error) {
+
+    console.error(error);
+
+    alert("Error al registrar usuario");
+
+  }
+
+};
 
   return (
     <div className="auth-container">

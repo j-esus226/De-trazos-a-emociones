@@ -1,14 +1,19 @@
 const express = require("express");
+require('dotenv').config();
 const axios = require("axios");
 const multer = require("multer");
 const fs = require("fs");
 const cors = require("cors");
 const sharp = require("sharp");
+const db = require('./config/db');
+const jwt = require("jsonwebtoken");
+
 
 const app = express();
 app.use(cors());
 app.use(express.static("public"));
 app.use(express.json());
+const bcrypt = require('bcrypt');
 
 const upload = multer({ dest: "uploads/" });
 
@@ -189,6 +194,267 @@ IMPORTANTE:
         res.status(500).json({ error: error.message });
     }
 });
+
+
+// REGISTRO
+app.post('/register', async (req, res) => {
+
+    try {
+
+        const { nombre, email, password, rol } = req.body;
+
+        // VALIDAR CAMPOS VACÍOS
+        if (!nombre || !email || !password || !rol) {
+
+            return res.status(400).json({
+                error: "Faltan datos"
+            });
+
+        }
+
+        // VALIDAR FORMATO DE EMAIL
+        if (!email.includes("@")) {
+
+            return res.status(400).json({
+                error: "Correo inválido"
+            });
+
+        }
+
+        // VALIDAR CONTRASEÑA
+        if (password.length < 6) {
+
+            return res.status(400).json({
+                error: "La contraseña debe tener mínimo 6 caracteres"
+            });
+
+        }
+
+        let tabla = '';
+
+        // VALIDAR ROL
+        if (rol === 'padre') {
+
+            tabla = 'padres';
+
+        }
+
+        else if (rol === 'profesor') {
+
+            tabla = 'profesores';
+
+        }
+
+        else if (rol === 'psicologo') {
+
+            tabla = 'psicologos';
+
+        }
+
+        else {
+
+            return res.status(400).json({
+                error: "Rol inválido"
+            });
+
+        }
+
+        // VERIFICAR SI EL EMAIL YA EXISTE
+        const verificarSql = `
+            SELECT * FROM ${tabla}
+            WHERE email = ?
+        `;
+
+        db.query(verificarSql, [email], async (err, result) => {
+
+            if (err) {
+
+                console.log(err);
+
+                return res.status(500).json({
+                    error: "Error verificando email"
+                });
+
+            }
+
+            // SI EL CORREO YA EXISTE
+            if (result.length > 0) {
+
+                return res.status(400).json({
+                    error: "El correo ya existe"
+                });
+
+            }
+
+            // ENCRIPTAR CONTRASEÑA
+            const passwordHash = await bcrypt.hash(password, 10);
+
+            // INSERTAR USUARIO
+            const sql = `
+                INSERT INTO ${tabla} (nombre, email, password)
+                VALUES (?, ?, ?)
+            `;
+
+            db.query(sql, [nombre, email, passwordHash], (err, result) => {
+
+                if (err) {
+
+                    console.log(err);
+
+                    return res.status(500).json({
+                        error: "Error registrando usuario"
+                    });
+
+                }
+
+                // LOGS
+
+                console.log("NUEVO USUARIO REGISTRADO");
+                console.log("Nombre:", nombre);
+                console.log("Email:", email);
+                console.log("Rol:", rol);
+                console.log("Fecha:", new Date().toLocaleString());
+
+
+                // RESPUESTA
+                res.json({
+                    mensaje: "Usuario registrado correctamente"
+                });
+
+            });
+
+        });
+
+    } catch (error) {
+
+        console.log(error);
+
+        res.status(500).json({
+            error: "Error del servidor"
+        });
+
+    }
+
+});
+
+
+
+app.post("/login", async (req, res) => {
+
+    try {
+
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                error: "Faltan datos"
+            });
+        }
+
+        let usuario = null;
+        let rol = "";
+
+        // Buscar en padres
+        const [padres] = await db.promise().query(
+            "SELECT * FROM padres WHERE email = ?",
+            [email]
+        );
+
+        if (padres.length > 0) {
+            usuario = padres[0];
+            rol = "padre";
+        }
+
+        // Buscar en profesores
+        if (!usuario) {
+
+            const [profesores] = await db.promise().query(
+                "SELECT * FROM profesores WHERE email = ?",
+                [email]
+            );
+
+            if (profesores.length > 0) {
+                usuario = profesores[0];
+                rol = "profesor";
+            }
+        }
+
+        // Buscar en psicologos
+        if (!usuario) {
+
+            const [psicologos] = await db.promise().query(
+                "SELECT * FROM psicologos WHERE email = ?",
+                [email]
+            );
+
+            if (psicologos.length > 0) {
+                usuario = psicologos[0];
+                rol = "psicologo";
+            }
+        }
+
+        // Usuario no encontrado
+        if (!usuario) {
+            return res.status(401).json({
+                error: "Usuario no encontrado"
+            });
+        }
+
+        // Comparar contraseña
+        const passwordCorrecta = await bcrypt.compare(
+            password,
+            usuario.password
+        );
+
+        if (!passwordCorrecta) {
+            return res.status(401).json({
+                error: "Contraseña incorrecta"
+            });
+        }
+
+        // Generar token
+        const token = jwt.sign(
+            {
+                id: usuario.id,
+                email: usuario.email,
+                rol: rol
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: "2h"
+            }
+        );
+
+        
+        console.log("LOGIN EXITOSO");
+        console.log("Usuario:", usuario.nombre);
+        console.log("Rol:", rol);
+
+        // Respuesta
+        res.json({
+            mensaje: "Login correcto",
+            token,
+            usuario: {
+                id: usuario.id,
+                nombre: usuario.nombre,
+                email: usuario.email,
+                rol: rol
+            }
+        });
+
+    } catch (error) {
+
+        console.log(error);
+
+        res.status(500).json({
+            error: "Error del servidor"
+        });
+
+    }
+
+});
+
+
 
 /* =========================
    SERVIDOR
